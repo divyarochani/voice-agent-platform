@@ -1,0 +1,32 @@
+version: '3.8'
+services:
+  mongo:
+    image: mongo:7
+    ports: ["27017:27017"]
+    volumes: [mongo_data:/data/db]
+
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+
+  backend:
+    build: ./backend
+    ports: ["8000:8000"]
+    depends_on: [mongo, redis]
+    env_file: ./backend/.env
+    command: uvicorn main:socket_app --host 0.0.0.0 --port 8000 --reload
+
+  worker:
+    build: ./backend
+    depends_on: [redis, mongo]
+    env_file: ./backend/.env
+    command: celery -A celery_worker worker --loglevel=info
+
+  frontend:
+    build: ./frontend
+    ports: ["3000:3000"]
+    depends_on: [backend]
+    env_file: ./frontend/.env
+
+volumes:
+  mongo_data:

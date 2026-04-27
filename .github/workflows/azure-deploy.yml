@@ -1,0 +1,73 @@
+name: Deploy to Azure Container Apps
+
+on:
+  push:
+    branches: [ main, production ]
+  workflow_dispatch:
+
+env:
+  AZURE_RESOURCE_GROUP: kainskep-rg
+  ACR_NAME: kainskepacr
+  BACKEND_APP: kainskep-backend
+  FRONTEND_APP: kainskep-frontend
+  WORKER_APP: kainskep-worker
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v3
+
+    - name: Login to Azure
+      uses: azure/login@v1
+      with:
+        creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+    - name: Login to Azure Container Registry
+      uses: azure/docker-login@v1
+      with:
+        login-server: ${{ env.ACR_NAME }}.azurecr.io
+        username: ${{ secrets.ACR_USERNAME }}
+        password: ${{ secrets.ACR_PASSWORD }}
+
+    - name: Build and push backend image
+      run: |
+        cd backend
+        docker build -t ${{ env.ACR_NAME }}.azurecr.io/kainskep-backend:${{ github.sha }} \
+                     -t ${{ env.ACR_NAME }}.azurecr.io/kainskep-backend:latest .
+        docker push ${{ env.ACR_NAME }}.azurecr.io/kainskep-backend:${{ github.sha }}
+        docker push ${{ env.ACR_NAME }}.azurecr.io/kainskep-backend:latest
+
+    - name: Build and push frontend image
+      run: |
+        cd frontend
+        docker build -t ${{ env.ACR_NAME }}.azurecr.io/kainskep-frontend:${{ github.sha }} \
+                     -t ${{ env.ACR_NAME }}.azurecr.io/kainskep-frontend:latest .
+        docker push ${{ env.ACR_NAME }}.azurecr.io/kainskep-frontend:${{ github.sha }}
+        docker push ${{ env.ACR_NAME }}.azurecr.io/kainskep-frontend:latest
+
+    - name: Deploy backend to Azure Container Apps
+      uses: azure/container-apps-deploy-action@v1
+      with:
+        resourceGroup: ${{ env.AZURE_RESOURCE_GROUP }}
+        containerAppName: ${{ env.BACKEND_APP }}
+        imageToDeploy: ${{ env.ACR_NAME }}.azurecr.io/kainskep-backend:${{ github.sha }}
+
+    - name: Deploy worker to Azure Container Apps
+      uses: azure/container-apps-deploy-action@v1
+      with:
+        resourceGroup: ${{ env.AZURE_RESOURCE_GROUP }}
+        containerAppName: ${{ env.WORKER_APP }}
+        imageToDeploy: ${{ env.ACR_NAME }}.azurecr.io/kainskep-backend:${{ github.sha }}
+
+    - name: Deploy frontend to Azure Container Apps
+      uses: azure/container-apps-deploy-action@v1
+      with:
+        resourceGroup: ${{ env.AZURE_RESOURCE_GROUP }}
+        containerAppName: ${{ env.FRONTEND_APP }}
+        imageToDeploy: ${{ env.ACR_NAME }}.azurecr.io/kainskep-frontend:${{ github.sha }}
+
+    - name: Logout from Azure
+      run: az logout
